@@ -121,6 +121,7 @@ export default function PersonnelProfilesAdminPage() {
   const [view, setView] = useState<ViewMode>("active");
   const [personnel, setPersonnel] = useState<Personnel[]>([]);
   const [ranks, setRanks] = useState<Rank[]>([]);
+  const [nameDraft, setNameDraft] = useState<{ personnelId: string; value: string } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [numberDesignationDraft, setNumberDesignationDraft] = useState<{ personnelId: string; value: string } | null>(null);
   const [joinDateDraft, setJoinDateDraft] = useState<{ personnelId: string; value: string } | null>(null);
@@ -225,6 +226,20 @@ export default function PersonnelProfilesAdminPage() {
       setJoinDateDraft(null);
       await loadPersonnel(view, query);
       setStatus(`Join date updated for ${selected.name}.`);
+    }
+  }
+
+  const profileName = nameDraft && nameDraft.personnelId === selected?.id ? nameDraft.value : selected?.name ?? "";
+  const cleanName = profileName.trim().replace(/\s+/g, " ");
+
+  async function saveName() {
+    if (!selected || !canEdit || saving || !cleanName || cleanName === selected.name) return;
+    if (!window.confirm(`Change ${selected.name} to ${cleanName}?`)) return;
+    if (await runAction({ action: "update-name", personnelId: selected.id, name: cleanName })) {
+      setNameDraft(null);
+      setQuery("");
+      await loadPersonnel(view, "");
+      setStatus(`Name changed from ${selected.name} to ${cleanName}.`);
     }
   }
 
@@ -422,6 +437,17 @@ export default function PersonnelProfilesAdminPage() {
                 </div>
 
                 <div className="grid gap-5 p-6 md:grid-cols-2">
+                  {canEdit && <div className="border border-[#00ff66]/15 bg-[#001009]/55 p-5">
+                    <label className="block text-xs font-bold uppercase text-[#00ff66]/70">Personnel name
+                      <input maxLength={100} value={profileName} disabled={saving}
+                        onChange={event => setNameDraft({ personnelId: selected.id, value: event.target.value })}
+                        className="mt-4 min-h-12 w-full border border-[#00ff66]/25 bg-black px-4 text-sm font-normal normal-case text-white" />
+                    </label>
+                    <button type="button" onClick={saveName} disabled={saving || !cleanName || cleanName === selected.name}
+                      className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 border border-[#00ff66]/35 bg-[#00ff66]/10 text-xs font-bold uppercase text-[#00ff66] disabled:opacity-40">
+                      <Check className="size-4" /> Save Name
+                    </button>
+                  </div>}
                   <div className="border border-[#00ff66]/15 bg-[#001009]/55 p-5">
                     <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-[#00ff66]/70"><Hash className="h-4 w-4" /> Number Designation</div>
                     <input type="text" inputMode="numeric" autoComplete="off" maxLength={5} value={numberDesignation}

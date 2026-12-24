@@ -13,7 +13,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DISCORD_ID = /^\d{17,20}$/;
 const INACTIVE_STATUSES = ["removed", "retired", "transferred"];
 
-type PersonnelAction = "update-join-date" | "update-number-designation" | "update-discord" | "unlink-discord" | "reactivate" | "set-reservist" | "reassign-discord-roles";
+type PersonnelAction = "update-name" | "update-join-date" | "update-number-designation" | "update-discord" | "unlink-discord" | "reactivate" | "set-reservist" | "reassign-discord-roles";
 
 function normalizeDiscordId(value: unknown) {
   const trimmed = String(value || "").trim();
@@ -201,6 +201,7 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json().catch(() => null) as {
+    name?: string;
     action?: PersonnelAction;
     personnelId?: string;
     joinDate?: string;
@@ -213,7 +214,7 @@ export async function POST(request: Request) {
   } | null;
   const action = body?.action;
   const personnelId = String(body?.personnelId || "");
-  const validActions: PersonnelAction[] = ["update-join-date", "update-number-designation", "update-discord", "unlink-discord", "reactivate", "set-reservist", "reassign-discord-roles"];
+  const validActions: PersonnelAction[] = ["update-name", "update-join-date", "update-number-designation", "update-discord", "unlink-discord", "reactivate", "set-reservist", "reassign-discord-roles"];
 
   if (!action || !validActions.includes(action)) {
     return NextResponse.json({ error: "Invalid personnel action" }, { status: 400 });
@@ -247,6 +248,24 @@ export async function POST(request: Request) {
       );
       if (!person.rowCount) throw new Error("NOT_FOUND");
       const current = person.rows[0];
+
+      if (action === "update-name") {
+        const name = typeof body.name === "string" ? body.name.trim().replace(/\s+/g, " ") : "";
+        if (!name || name.length > 100 || name === current.name) throw new Error("INVALID_NAME");
+        const duplicate = await client.query(
+          `select 1 from public.personnel where id<>$1 and lower(name)=lower($2)
+           and lower(coalesce(status,'')) not in ('removed','retired') limit 1`,
+          [personnelId, name],
+        );
+        if (duplicate.rowCount) throw new Error("NAME_IN_USE");
+        await client.query("update public.personnel set name=$2 where id=$1", [personnelId, name]);
+        await client.query(
+          `insert into public.audit_logs(user_id,target_personnel_id,action,details)
+           values($1,$2,'PERSONNEL_NAME_UPDATED',$3)`,
+          [auth.userId, personnelId, `Name changed from ${current.name} to ${name}`],
+        );
+        return { name };
+      }
 
       if (action === "update-join-date") {
         const joinDate = String(body.joinDate || "");
@@ -430,6 +449,8 @@ export async function POST(request: Request) {
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
     const known: Record<string, [string, number]> = {
+      INVALID_NAME: ["Enter a different name of up to 100 characters", 400],
+      NAME_IN_USE: ["An active personnel profile already uses that name", 409],
       NOT_FOUND: ["Personnel profile not found", 404],
       INVALID_DATE: ["Enter a valid join date", 400],
       INVALID_NUMBER_DESIGNATION: ["Enter exactly five digits; the number cannot begin with 0 or use a blocked value", 400],
